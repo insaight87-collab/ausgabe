@@ -1,0 +1,58 @@
+name: APK bauen
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Quellcode suchen (ZIP entpacken, falls vorhanden)
+        run: |
+          ZIP=$(ls *.zip 2>/dev/null | head -1 || true)
+          if [ -n "$ZIP" ]; then
+            mkdir -p /tmp/src && unzip -q -o "$ZIP" -d /tmp/src
+            SRC=$(dirname "$(find /tmp/src -name settings.gradle.kts | head -1)")
+          else
+            SRC=.
+          fi
+          echo "SRC=$SRC" >> "$GITHUB_ENV"
+          echo "Baue aus: $SRC"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Tests
+        run: gradle -p "$SRC" testDebugUnitTest --stacktrace
+
+      - name: APK bauen
+        run: gradle -p "$SRC" assembleRelease --stacktrace
+
+      - name: APK benennen
+        run: cp "$SRC/app/build/outputs/apk/release/app-release.apk" "Ausgaben-1.0.${{ github.run_number }}.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ausgaben-APK
+          path: Ausgaben-*.apk
+
+      - name: Release mit APK erstellen
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: Ausgaben 1.0.${{ github.run_number }}
+          files: Ausgaben-*.apk
+          make_latest: true
